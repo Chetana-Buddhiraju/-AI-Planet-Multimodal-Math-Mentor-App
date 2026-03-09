@@ -1,0 +1,16 @@
+flowchart TD
+    A[Student Input\nText/Image/Audio] --> B[Ingestion Layer\nOCR/ASR/Text]
+    B --> C[Extraction Preview + User Edit]
+    C --> D[Parser Agent]
+    D -->|ambiguous| H[HITL Gate]
+    D --> E[Intent Router Agent]
+    E --> F[RAG Retriever\nChunk + Embed + Search]
+    F --> G[Solver Agent]
+    G --> I[Verifier Agent]
+    I -->|low confidence| H
+    I --> J[Explainer Agent]
+    J --> K[Final Answer + Explanation + Confidence]
+    K --> L[User Feedback]
+    L --> M[Memory Store\nCases + Patterns]
+    M --> G
+    M --> D
