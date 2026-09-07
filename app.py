@@ -110,11 +110,11 @@ if solution and extras:
     st.subheader("Feedback")
     fb_col1, fb_col2 = st.columns([1, 1])
     with fb_col1:
-        if st.button("? Correct"):
+        if st.button("👍 Correct"):
             pipeline.attach_feedback("correct")
             st.success("Feedback saved.")
     with fb_col2:
-        comment = st.text_input("? Incorrect + comment")
+        comment = st.text_input("👎 Incorrect + comment")
         if st.button("Submit incorrect feedback"):
             pipeline.attach_feedback(f"incorrect: {comment}")
             st.success("Feedback saved with comment.")

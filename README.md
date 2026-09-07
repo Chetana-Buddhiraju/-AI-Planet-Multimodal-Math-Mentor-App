@@ -9,14 +9,63 @@ app_file: app.py
 pinned: false
 ---
 
-# AI Planet - Reliable Multimodal Math Mentor
+# Reliable Multimodal Math Mentor
 
-A modular Streamlit app implementing the assignment requirements:
-- Multimodal input: text, image OCR, audio ASR
+A Streamlit app that takes a JEE-style math problem as text, a photo, or a voice recording, and
+walks it through a 5-agent pipeline (parse → route → solve → verify → explain), grounded in a
+curated math knowledge base via RAG, with a human-in-the-loop gate whenever the system isn't
+confident enough to just answer.
+
+![Demo: a real pipeline run, plus two real bugs found and fixed along the way](assets/demo.gif)
+
+- Multimodal input: text, image OCR (Tesseract), audio ASR (Google speech recognition)
 - 5-agent pipeline: Parser, Intent Router, Solver, Verifier, Explainer
-- RAG retrieval from a curated math knowledge base
-- HITL triggers on low confidence / ambiguity / forced recheck
-- Runtime memory for similar-problem reuse and correction patterns
+- RAG retrieval from a curated math knowledge base (TF-IDF, fully local — no vector DB needed)
+- HITL gate on low extraction confidence, ambiguous input, low verifier confidence, or a forced recheck
+- Runtime memory (JSONL) for similar-problem reuse and user-feedback-driven correction patterns
+- Runs fully offline without an API key (rule-based parser/router, safe local eval as a solver
+  fallback, templated explanations) — an `OPENAI_API_KEY` upgrades solver/verifier/explainer
+  quality but isn't required to see the whole pipeline work
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Student Input\nText/Image/Audio] --> B[Ingestion Layer\nOCR/ASR/Text]
+    B --> C[Extraction Preview + User Edit]
+    C --> D[Parser Agent]
+    D -->|ambiguous| H[HITL Gate]
+    D --> E[Intent Router Agent]
+    E --> F[RAG Retriever\nChunk + Embed + Search]
+    F --> G[Solver Agent]
+    G --> I[Verifier Agent]
+    I -->|low confidence| H
+    I --> J[Explainer Agent]
+    J --> K[Final Answer + Explanation + Confidence]
+    K --> L[User Feedback]
+    L --> M[Memory Store\nCases + Patterns]
+    M --> G
+    M --> D
+```
+
+## Two real bugs found while testing this end-to-end
+
+I ran this against a real uploaded photo and a real recorded `.wav` question rather than just
+trusting the code, and found two genuine issues:
+
+- **OCR confidence was measuring text length, not correctness.** `extract_from_image` computed
+  confidence as `alphanumeric_chars / 120`, so a perfectly correct short OCR read like `16+21=?`
+  scored 0.03 and got flagged as "low confidence" purely for being short. Fixed to use
+  Tesseract's own per-word confidence scores (`image_to_data`) instead of a character-count
+  heuristic — the same correct extraction now scores 0.49, no false warning.
+- **The audio path crashed on every single upload on Windows.** `extract_from_audio` opened the
+  temp `.wav` with `NamedTemporaryFile(delete=True)` and then tried to reopen it for reading
+  inside the same `with` block — that reopen is allowed on POSIX but raises `PermissionError` on
+  Windows, since the file is still held open. Fixed by closing the temp file before reopening it,
+  then cleaning it up manually. Verified against a real recording afterward: transcript
+  `"what is 4 + 10"` at 0.75 confidence.
+
+Both are visible in the demo GIF above, with the real before/after numbers.
 
 ## Repo Structure
 
@@ -29,8 +78,9 @@ A modular Streamlit app implementing the assignment requirements:
 |-- runtime.txt
 |-- .streamlit/config.toml
 |-- .env.example
+|-- assets/demo.gif
 |-- data/
-|   |-- knowledge/                 # 10+ curated docs for RAG
+|   |-- knowledge/                 # 11 curated docs for RAG
 |   `-- memory/memory.jsonl        # runtime memory store (auto-created)
 `-- math_mentor/
     |-- config.py
@@ -56,24 +106,28 @@ A modular Streamlit app implementing the assignment requirements:
    cp .env.example .env
    ```
 4. Optional: set `OPENAI_API_KEY` for better solver/verifier/explainer quality.
-5. Run:
+5. **Image OCR requires the Tesseract binary separately** (it's not a pip package):
+   - Windows: install from [UB-Mannheim's Tesseract build](https://github.com/UB-Mannheim/tesseract/wiki), then either add it to `PATH` or set `pytesseract.pytesseract.tesseract_cmd` to the install path.
+   - Linux: `packages.txt` (`tesseract-ocr`, `libgl1`) handles this automatically on Streamlit Cloud/HF Spaces; locally, `apt install tesseract-ocr`.
+   - macOS: `brew install tesseract`.
+6. Run:
    ```bash
    streamlit run app.py
    ```
 
-## Deployment Files Added
+## Deployment Files
 
 - `.streamlit/config.toml` for production Streamlit behavior.
-- `packages.txt` for system dependencies (`tesseract-ocr`, `libgl1`).
-- `runtime.txt` to pin Python version.
-- HF Spaces frontmatter at top of this `README.md`.
+- `packages.txt` for system dependencies (`tesseract-ocr`, `libgl1`) on Linux-based hosts.
+- `runtime.txt` to pin the Python version.
+- HF Spaces frontmatter at the top of this `README.md`.
 
 ## Deploy to Streamlit Cloud
 
 1. Push this repo to GitHub.
 2. In Streamlit Cloud, choose **New app** and select this repo.
 3. Set main file path to `app.py`.
-4. Add secrets in Streamlit Cloud:
+4. Add secrets:
    - `OPENAI_API_KEY` (optional but recommended)
    - `OPENAI_MODEL` (optional)
    - `MEMORY_FILE=data/memory/memory.jsonl`
@@ -85,26 +139,23 @@ A modular Streamlit app implementing the assignment requirements:
 
 1. Create a new Space (SDK: **Streamlit**).
 2. Push this repo to the Space.
-3. In Space settings, add Variables/Secrets:
-   - `OPENAI_API_KEY` (optional but recommended)
-   - `OPENAI_MODEL`
-   - `MEMORY_FILE=data/memory/memory.jsonl`
-   - `KNOWLEDGE_DIR=data/knowledge`
-   - `TOP_K=4`
-4. Space will auto-build using `requirements.txt`, `packages.txt`, and `runtime.txt`.
+3. In Space settings, add the same Variables/Secrets as above.
+4. The Space auto-builds using `requirements.txt`, `packages.txt`, and `runtime.txt`.
 
 ## Notes
 
-- OCR uses `pytesseract` and requires Tesseract binary; `packages.txt` handles this on Linux-based hosts.
-- Audio ASR uses `speech_recognition` Google recognizer with WAV uploads.
-- If retrieval returns no context, the UI intentionally avoids fake citations.
+- Audio ASR uses `speech_recognition`'s Google recognizer with WAV uploads — it makes a live
+  network call, so it needs internet access even in local/no-API-key mode.
+- If retrieval returns no relevant context, the UI intentionally avoids fabricating citations.
+- The two bugs above were found by testing against real files, not synthetic ones — the fixes
+  are in `math_mentor/ingestion/image.py` and `math_mentor/ingestion/audio.py`.
 
-## Mandatory Feature Mapping
+## Feature-to-code map
 
-- Multimodal parsing + editable extraction preview: implemented in `app.py` and `ingestion/*`
-- Parser agent structured output: `agents/parser.py`
-- RAG chunk/embed/vector retrieval + source panel: `rag/*` + UI panel
-- 5-agent system: `agents/*`
-- HITL gates: `hitl/manager.py` + UI warnings/errors
-- Memory + pattern reuse + feedback signals: `memory/*` + pipeline runtime usage
-- Architecture diagram: `architecture.mmd`
+- Multimodal parsing + editable extraction preview: `app.py`, `math_mentor/ingestion/*`
+- Parser agent structured output: `math_mentor/agents/parser.py`
+- RAG chunk/embed/vector retrieval + source panel: `math_mentor/rag/*` + the UI's retrieved-context panel
+- 5-agent system: `math_mentor/agents/*`
+- HITL gates: `math_mentor/hitl/manager.py` + the UI's warning/error states
+- Memory + pattern reuse + feedback signals: `math_mentor/memory/*` + pipeline runtime usage
+- Architecture diagram: `architecture.mmd` (rendered above)
