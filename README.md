@@ -16,7 +16,7 @@ walks it through a 5-agent pipeline (parse → route → solve → verify → ex
 curated math knowledge base via RAG, with a human-in-the-loop gate whenever the system isn't
 confident enough to just answer.
 
-![Demo: a real pipeline run, plus two real bugs found and fixed along the way](assets/demo.gif)
+![Demo: the real app, plus real bugs found and fixed along the way](assets/demo.gif)
 
 - Multimodal input: text, image OCR (Tesseract), audio ASR (Google speech recognition)
 - 5-agent pipeline: Parser, Intent Router, Solver, Verifier, Explainer
@@ -48,10 +48,11 @@ flowchart TD
     M --> D
 ```
 
-## Two real bugs found while testing this end-to-end
+## Real bugs found while testing this end-to-end
 
-I ran this against a real uploaded photo and a real recorded `.wav` question rather than just
-trusting the code, and found two genuine issues:
+I ran the actual app (not just the underlying functions) against a real uploaded photo and a
+real recorded `.wav` question, driving the live Streamlit UI, rather than just trusting the code.
+Found three genuine issues this way:
 
 - **OCR confidence was measuring text length, not correctness.** `extract_from_image` computed
   confidence as `alphanumeric_chars / 120`, so a perfectly correct short OCR read like `16+21=?`
@@ -64,8 +65,15 @@ trusting the code, and found two genuine issues:
   Windows, since the file is still held open. Fixed by closing the temp file before reopening it,
   then cleaning it up manually. Verified against a real recording afterward: transcript
   `"what is 4 + 10"` at 0.75 confidence.
+- **Image OCR failed outright the first time I ran the real app**, with "tesseract is not
+  installed or it's not in your PATH" — even though Tesseract *was* installed. The standard
+  Windows installer doesn't add it to `PATH` (unlike `packages.txt` on Linux, which does this
+  automatically for Streamlit Cloud/HF Spaces). Fixed by having `extract_from_image` fall back to
+  Tesseract's default Windows install locations when it's not already on `PATH`, so `streamlit
+  run app.py` works right after a normal Tesseract install with no manual configuration.
 
-Both are visible in the demo GIF above, with the real before/after numbers.
+All three are visible in the demo GIF above, with the real before/after numbers, captured from
+the actual running app via a Playwright-driven browser, not staged.
 
 ## Repo Structure
 
@@ -107,9 +115,9 @@ Both are visible in the demo GIF above, with the real before/after numbers.
    ```
 4. Optional: set `OPENAI_API_KEY` for better solver/verifier/explainer quality.
 5. **Image OCR requires the Tesseract binary separately** (it's not a pip package):
-   - Windows: install from [UB-Mannheim's Tesseract build](https://github.com/UB-Mannheim/tesseract/wiki), then either add it to `PATH` or set `pytesseract.pytesseract.tesseract_cmd` to the install path.
+   - Windows: install from [UB-Mannheim's Tesseract build](https://github.com/UB-Mannheim/tesseract/wiki) — the app auto-detects the standard install location (`C:\Program Files\Tesseract-OCR\`), so no `PATH`/config changes are needed for a default install. A non-standard install path still needs `pytesseract.pytesseract.tesseract_cmd` set manually.
    - Linux: `packages.txt` (`tesseract-ocr`, `libgl1`) handles this automatically on Streamlit Cloud/HF Spaces; locally, `apt install tesseract-ocr`.
-   - macOS: `brew install tesseract`.
+   - macOS: `brew install tesseract` (installs onto `PATH` directly).
 6. Run:
    ```bash
    streamlit run app.py
@@ -147,7 +155,7 @@ Both are visible in the demo GIF above, with the real before/after numbers.
 - Audio ASR uses `speech_recognition`'s Google recognizer with WAV uploads — it makes a live
   network call, so it needs internet access even in local/no-API-key mode.
 - If retrieval returns no relevant context, the UI intentionally avoids fabricating citations.
-- The two bugs above were found by testing against real files, not synthetic ones — the fixes
+- The bugs above were found by testing against real files, not synthetic ones — the fixes
   are in `math_mentor/ingestion/image.py` and `math_mentor/ingestion/audio.py`.
 
 ## Feature-to-code map
