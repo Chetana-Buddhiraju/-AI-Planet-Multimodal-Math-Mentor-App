@@ -1,15 +1,4 @@
----
-title: AI Planet Math Mentor
-emoji: brain
-colorFrom: blue
-colorTo: indigo
-sdk: streamlit
-sdk_version: 1.45.1
-app_file: app.py
-pinned: false
----
-
-# Reliable Multimodal Math Mentor
+# Multimodal Math Mentor
 
 A Streamlit app that takes a JEE-style math problem as text, a photo, or a voice recording, and
 walks it through a 5-agent pipeline (parse → route → solve → verify → explain), grounded in a
